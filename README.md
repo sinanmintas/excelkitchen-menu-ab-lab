@@ -6,7 +6,7 @@ The baseline source was read from `https://excelkitchen.com/js/storefront-mobile
 
 ## Free isolated execution
 
-Manual `workflow_dispatch` only, on a fresh standard `macos-15` GitHub-hosted VM. The initial Linux VM confirmed stable runs were possible, but a later allocation failed calibration; the alternate standard platform is tested without relaxing gates. Standard runners in public repositories are free: https://docs.github.com/en/actions/reference/runners/github-hosted-runners . No larger runner, artifact upload, cache storage, deployment secret or production write access is configured. The workflow has read-only repository permissions. It cannot deploy the candidate.
+Manual `workflow_dispatch` only, on a fresh standard `windows-2025` GitHub-hosted VM. The initial Linux VM confirmed stable runs were possible, but a later allocation failed calibration; a queued macOS allocation was cancelled before measurement and the available alternate standard platform is tested without relaxing gates. Standard runners in public repositories are free: https://docs.github.com/en/actions/reference/runners/github-hosted-runners . No larger runner, artifact upload, cache storage, deployment secret or production write access is configured. The workflow has read-only repository permissions. It cannot deploy the candidate.
 
 Lighthouse 13.4.1 and puppeteer-core 25.8.0 are locked. The VM's preinstalled official Google Chrome is used unchanged and its exact version is recorded; every navigation must use that same version. Each run launches a fresh browser with cold storage/cache. Mobile and desktop use Lighthouse's respective default configurations. Native Chrome sandbox and TLS verification remain enabled.
 

@@ -8,7 +8,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   measure:
-    runs-on: macos-15
+    runs-on: windows-2025
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -23,5 +23,5 @@ jobs:
         run: npm test
       - name: Run one controlled A-B cycle
         env:
-          CHROME_PATH: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+          CHROME_PATH: C:\Program Files\Google\Chrome\Application\chrome.exe
         run: npm run measure
