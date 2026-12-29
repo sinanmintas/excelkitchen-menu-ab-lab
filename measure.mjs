@@ -8,6 +8,7 @@ import desktopConfig from 'lighthouse/core/config/desktop-config.js';
 import {pageFunctions} from 'lighthouse/core/lib/page-functions.js';
 import {stability,decide} from './gate.mjs';
 import {installSdkCounter} from './tracking.mjs';
+import {summarizeTrace} from './trace-summary.mjs';
 
 const origin='https://excelkitchen.com',target=origin+'/js/storefront-mobile-menu.js?v=20261116';
 const expected={baseline:'a9b6fbaeffb5816658b1ac30f1cc338f0ce75e2463b15bd5e1506f4ab899d595',candidate:'7862460ac8a8320f933e8e67295a45380c368c6668fed14239e92c2f4b2b80cd'};
@@ -85,6 +86,11 @@ async function run(device,pair,variant,attempt=0){
     assert.equal(result.lhr.finalDisplayedUrl,origin+'/en');
     const state=await p.evaluate(()=>({bannerHeight:document.querySelector('#ek-rational-newyear')?.getBoundingClientRect().height,wave:document.querySelector('.ek-rny-santa-hand')&&getComputedStyle(document.querySelector('.ek-rny-santa-hand')).animationName,reduced_motion:matchMedia('(prefers-reduced-motion: reduce)').matches,...window.__ekLabSdkScripts(),overflow:document.documentElement.scrollWidth>innerWidth}));
     assert.equal(state.reduced_motion,false);assert.equal(state.wave,'ek-rny-hand-wave');assert.equal(state.gtm,1);assert.equal(state.gtag,1);assert.equal(state.overflow,false);assert.equal(errors.length,0);
+    if(process.env.LAB_MODE==='traces'){
+      const keys=Object.keys(result.artifacts);const trace=result.artifacts.Trace??result.artifacts.traces?.defaultPass;
+      assert.ok(trace,'Chrome trace missing: '+keys.join(','));
+      (report.trace_diagnostics??=[]).push({device,pair,variant,trace:summarizeTrace(trace),audits:Object.fromEntries(Object.entries(audits).filter(([k])=>/mainthread-work|bootup|forced-reflow|lcp-breakdown|third-part|dom-size|render-block|network-dependency/.test(k))),timing:await p.evaluate(()=>({navigation:performance.getEntriesByType('navigation')[0]?.toJSON(),hero:[...document.images].filter(x=>x.closest('.atelier-photo-main')).map(x=>({src:x.currentSrc,width:x.naturalWidth})),resources:performance.getEntriesByType('resource').filter(x=>/googletagmanager|build\/assets|snow|rational|responsive\/home/.test(x.name)).map(x=>x.toJSON())}))});
+    }
     await p.goto('about:blank');const post=await p.evaluate(pageFunctions.computeBenchmarkIndex),z=cpu();
     const row={device,pair,variant,score:Math.round(result.lhr.categories.performance.score*100),lcp:audits['largest-contentful-paint'].numericValue,tbt:audits['total-blocking-time'].numericValue,cls:audits['cumulative-layout-shift'].numericValue,benchmark:result.lhr.environment.benchmarkIndex,pre_benchmark:pre,post_benchmark:post,source_verified:true,source_sha256:s.served_sha,errors,elapsed_ms:Date.now()-start,load:machineLoad(a,z),observed_ttfb:audits['server-response-time']?.numericValue??null,long_tasks:audits['long-tasks']?.details?.items??[],state,settings:{formFactor:result.lhr.configSettings.formFactor,throttling:result.lhr.configSettings.throttling,throttlingMethod:result.lhr.configSettings.throttlingMethod,screenEmulation:result.lhr.configSettings.screenEmulation},lighthouse_version:result.lhr.lighthouseVersion,run_warnings:result.lhr.runWarnings};
     report.runs.push(row);console.log('RUN',JSON.stringify({device,pair,variant,lcp:row.lcp,tbt:row.tbt,cls:row.cls,score:row.score,benchmark:row.benchmark,pre,post}));
@@ -102,7 +108,9 @@ function emit(){
 try{
   for(const k of Object.keys(expected))assert.equal(hash(sources[k]),expected[k]);
   if(!await calibrate()){report.status='BLOCKED_ENVIRONMENT';report.reason='Five actual benchmark samples failed predefined stability limits';}
-  else if(process.env.LAB_MODE==='diagnostic'){
+  else if(process.env.LAB_MODE==='traces'){
+    report.mode='trace_diagnostics';await run('mobile',1,'baseline');await run('mobile',2,'baseline');report.status='TRACE_DIAGNOSTICS_ONLY_NOT_RELEASE';
+  }else if(process.env.LAB_MODE==='diagnostic'){
     report.mode='diagnostic';await run('mobile',1,'baseline');await run('mobile',1,'candidate');report.status='DIAGNOSTIC_ONLY_NOT_RELEASE';
   }else{
     for(const device of ['mobile','desktop'])for(const lang of ['en','ar'])await functional(device,lang,'candidate');
