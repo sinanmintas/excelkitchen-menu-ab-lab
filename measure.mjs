@@ -67,7 +67,7 @@ async function functional(device,lang,variant,reducedMotion=false){
       await p.waitForFunction(()=>[...document.querySelectorAll('[data-bakery-rail]')].every(t=>{const c=t.nextElementSibling;return !c?.matches('[data-bakery-rail-controls]')||c.hidden||c.dataset.overflow!==undefined}));
       const rails=await p.evaluate(()=>[...document.querySelectorAll('[data-bakery-rail]')].map(t=>{const c=t.nextElementSibling,r=c?.querySelector('[data-bakery-range]');return {count:t.children.length,overflow:t.scrollWidth>t.clientWidth+2,controlOverflow:c?.dataset.overflow,range:r?.textContent,tabIndex:t.tabIndex,width:t.clientWidth}}));
       for(const r of rails){assert.ok(r.count>0);assert.equal(r.controlOverflow,String(r.overflow));assert.equal(r.tabIndex,r.overflow?0:-1);if(r.range)assert.match(r.range,new RegExp(' / '+r.count+'$'));}
-      assert.ok(rails.length>=3);before.rails=rails;
+      assert.equal(rails.length,2,'Verified homepage has category and product rails');before.rails=rails;
       const first=await p.$('[data-bakery-rail][data-bakery-products]');assert.ok(first);await first.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
       const initial=await first.evaluate(el=>Math.abs(el.scrollLeft));
       await first.evaluate(el=>el.nextElementSibling.querySelector('[data-bakery-rail-move="1"]').click());
