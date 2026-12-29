@@ -1,5 +1,7 @@
 # Excel Kitchen public menu A/B lab
 
+**Latest decision (29 December 2026): HOLD, production unchanged.** [Observer run 52521122727](https://github.com/sinanmintas/excelkitchen-menu-ab-lab/actions/runs/52521122727) passed 28 unit tests and 6 functional cases, then stopped after 3 scored runs because actual Lighthouse benchmark max/min was 1.25846 (predeclared limit 1.25). No complete A/B medians or global improvement are claimed. The rail forced-read attribution disappeared, but a subsequent menu style read still incurred cost. Neither observer, batching nor the rejected menu candidate has been deployed by this lab. A green Actions job means a report was emitted, **not** that the release gate passed.
+
 ## Current follow-up: rail read/write batching
 
 The batching candidate was rejected: the first paired trace still showed 31.601ms baseline versus 33.807ms candidate forced style/layout; that pair also exceeded the existing LCP regression limit. Its incomplete run was retained and no overall median benefit is claimed. Invalidation diagnostics traced body style and `atelier-motion-ready` mutations immediately before rail reads (1501 affected elements).
