@@ -1,0 +1,21 @@
+# Excel Kitchen public menu A/B lab
+
+This repository contains only a read-only browser test harness and two versions of the already publicly served storefront menu JavaScript. It contains no Laravel/PHP application source, production access credentials, customer records or private business data.
+
+The baseline source was read from `https://excelkitchen.com/js/storefront-mobile-menu.js?v=20261116`. The candidate guards the redundant initialization close of an already hidden drawer; real open/close handlers are unchanged.
+
+## Free isolated execution
+
+Manual `workflow_dispatch` only, on a fresh standard `ubuntu-24.04` GitHub-hosted VM (4 CPU / 16 GB for public repositories). Standard runners in public repositories are free: https://docs.github.com/en/actions/reference/runners/github-hosted-runners . No larger runner, artifact upload, cache storage, deployment secret or production write access is configured. The workflow has read-only repository permissions. It cannot deploy the candidate.
+
+Lighthouse 13.4.1 and puppeteer-core 25.8.0 are locked. The VM's preinstalled official Google Chrome is used unchanged and its exact version is recorded; every navigation must use that same version. Each run launches a fresh browser with cold storage/cache. Mobile and desktop use Lighthouse's respective default configurations. Native Chrome sandbox and TLS verification remain enabled.
+
+## Controls
+
+Both variants fetch the same real production URL. Only this isolated browser's decoded menu response is substituted; the real response must match the verified baseline SHA256 first. Baseline/candidate receive identical response handling. Production files remain untouched. All non-GET requests and known analytics collection URLs are blocked; tests do not submit RFQs, customer messages or orders. GTM/GA4 SDKs, consent implementation, RATIONAL banner and hand wave remain present.
+
+Five benchmark samples gate the cycle before Lighthouse: CV <= 10%, max/min <= 1.25. EN/AR/mobile/desktop menu, banner, tracking-script count, dismissal and RFQ-access regressions must pass. Then five complete baseline/candidate pairs are measured per device (20 runs total), alternating AB/BA order by pair on the same VM. Actual per-run Lighthouse benchmark plus before/after benchmark and machine load are recorded; instability stops the cycle without retries or cherry-picking.
+
+Release eligibility requires complete valid pairs, verified substitutions, no increase in median LCP or TBT on either device, no paired LCP increase above 5%, CLS median delta <= .005 and absolute CLS <= .1. At least one device must show lower TBT in ALL five pairs, with median reduction >= 5% and >= 10ms. Benchmark pair ratio must stay <=1.20. These thresholds are defined before results. A small structural change alone is not declared an overall speed gain.
+
+Results are emitted in workflow logs and job summary; no billable artifacts or cache are uploaded. They are laboratory comparisons, not Google PSI scores or CrUX field measurements. Production release, if eligible, is a separate authenticated operation with a verified backup and rollback.

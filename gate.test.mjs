@@ -1,0 +1,14 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {decide,stability} from './gate.mjs';
+const fixture=()=>['mobile','desktop'].flatMap(device=>[1,2,3,4,5].flatMap(pair=>['baseline','candidate'].map(variant=>({device,pair,variant,lcp:variant==='baseline'?2000:1950,tbt:variant==='baseline'?150:120,cls:0.02,score:90,benchmark:1000,source_verified:true,errors:[]}))));
+test('stable five paired improvements on both devices can qualify',()=>assert.equal(decide(fixture()).eligible,true));
+test('known unstable calibration is rejected',()=>assert.equal(stability([1050.5,1242,1465.5,848,1519.5]).pass,false));
+test('a missing run cannot qualify',()=>assert.equal(decide(fixture().slice(1)).eligible,false));
+test('duplicate pair cannot replace a missing pair',()=>{const r=fixture();r[0].pair=2;assert.equal(decide(r).eligible,false)});
+test('mobile LCP regression blocks a TBT gain',()=>{const r=fixture();r.filter(x=>x.device==='mobile'&&x.variant==='candidate').forEach(x=>x.lcp=2100);assert.equal(decide(r).eligible,false)});
+test('desktop TBT regression blocks mobile benefit',()=>{const r=fixture();r.filter(x=>x.device==='desktop'&&x.variant==='candidate').forEach(x=>x.tbt=160);assert.equal(decide(r).eligible,false)});
+test('one severe LCP outlier is not hidden by a good median',()=>{const r=fixture();r.find(x=>x.device==='mobile'&&x.variant==='candidate').lcp=2200;assert.equal(decide(r).eligible,false)});
+test('source substitution must really have been verified',()=>{const r=fixture();r[3].source_verified=false;assert.equal(decide(r).eligible,false)});
+test('a small/no TBT difference is not sold as a benefit',()=>{const r=fixture();r.filter(x=>x.variant==='candidate').forEach(x=>x.tbt=149);assert.equal(decide(r).eligible,false)});
+test('benchmark drift invalidates good-looking speed metrics',()=>{const r=fixture();r[3].benchmark=600;assert.equal(decide(r).eligible,false)});
