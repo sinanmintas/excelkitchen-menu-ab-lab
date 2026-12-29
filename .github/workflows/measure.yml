@@ -20,6 +20,7 @@ on:
         options:
           - menu
           - rail
+          - observer
 permissions:
   contents: read
 concurrency:

@@ -3,6 +3,6 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test gate.test.mjs tracking.test.mjs trace-summary.test.mjs rail-batch.test.mjs", "measure": "node measure.mjs" },
+  "scripts": { "test": "node --test gate.test.mjs tracking.test.mjs trace-summary.test.mjs rail-batch.test.mjs observer.test.mjs network-policy.test.mjs", "measure": "node measure.mjs" },
   "dependencies": { "lighthouse": "13.4.1", "puppeteer-core": "25.8.0" }
 }

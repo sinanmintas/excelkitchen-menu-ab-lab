@@ -2,6 +2,12 @@
 
 ## Current follow-up: rail read/write batching
 
+The batching candidate was rejected: the first paired trace still showed 31.601ms baseline versus 33.807ms candidate forced style/layout; that pair also exceeded the existing LCP regression limit. Its incomplete run was retained and no overall median benefit is claimed. Invalidation diagnostics traced body style and `atelier-motion-ready` mutations immediately before rail reads (1501 affected elements).
+
+The separate `experiment=observer` candidate therefore changes only initial rail measurement: existing ResizeObserver first delivery handles initialization, while browsers without it retain immediate initialization. Header initialization and menu are unchanged. The actual bundle differs by one reversible replacement (+2 bytes), tested directly for LTR/RTL, observer/fallback and resizing. This is not the earlier combined header+rail candidate.
+
+The harness no longer pauses ordinary responsive image GET requests, after an `Invalid InterceptionId` on a cancelled responsive logo request stopped the batching series. Form/fetch/XHR/beacon write channels and analytics pixels remain intercepted, response replacement is still verified, and source/interception errors still fail rather than being ignored. Both variants use this same policy.
+
 The manual `experiment=rail` input tests a separate, bounded change in the already public app bundle. The rejected menu candidate is NOT combined with it. Only homepage card-rail geometry reads are coalesced and completed before control writes. Existing imports, header, analytics, consent, banner, wave and snow code are preserved. The app response must match its original production SHA before browser-only substitution. EN/AR arrow/keyboard/range controls are checked before measurements. The same predeclared release gates remain in force. `mode=traces` collects two diagnostic baseline traces and never qualifies a release; full rail runs also retain Chrome trace summaries for the first mobile pair. Nested observed trace durations are not treated as summed simulated TBT.
 
 This repository contains only a read-only browser test harness and two versions of the already publicly served storefront menu JavaScript. It contains no Laravel/PHP application source, production access credentials, customer records or private business data.
