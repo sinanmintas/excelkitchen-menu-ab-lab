@@ -115,6 +115,19 @@ async function run(device,pair,variant,attempt=0){
     if(other)assert.ok(Math.max(other.benchmark,row.benchmark)/Math.min(other.benchmark,row.benchmark)<=1.20,'Paired benchmark drift');
   }finally{if(active===b)await close(b);}
 }
+async function diagnoseInvalidations(){
+ const b=await launch();try{const p=await b.newPage();await p.setViewport({width:412,height:823,isMobile:true,hasTouch:true,deviceScaleFactor:1.75});await p.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'no-preference'}]);await p.evaluateOnNewDocument(installSdkCounter);const source=await intercept(p,'baseline');
+ const c=await p.createCDPSession();await c.send('Emulation.setCPUThrottlingRate',{rate:4});
+ await p.tracing.start({screenshots:false,categories:['devtools.timeline','disabled-by-default-devtools.timeline','disabled-by-default-devtools.timeline.invalidationTracking','v8.execute','loading','disabled-by-default-v8.cpu_profiler']});
+ const response=await p.goto(origin+'/en',{waitUntil:'load',timeout:60000});assert.equal(response.status(),200);
+ await p.waitForSelector('#ek-rational-newyear');await p.waitForFunction(()=>{const s=window.__ekLabSdkScripts();return s.gtm===1&&s.gtag===1},{timeout:20000});await new Promise(r=>setTimeout(r,1000));
+ const raw=JSON.parse(Buffer.from(await p.tracing.stop()).toString()),events=raw.traceEvents;
+ const reads=events.filter(e=>e.name==='UpdateLayoutTree'&&JSON.stringify(e.args).includes('app-BCnfThmR.js')).sort((a,b)=>(b.dur??0)-(a.dur??0)).slice(0,6);
+ const invalidations=events.filter(e=>/InvalidationTracking|ScheduleStyleRecalculation|InvalidateLayout/.test(e.name));
+ report.invalidation_diagnostic={settings:{cpu_rate:4,network:'unthrottled diagnostic, not Lighthouse A/B',viewport:'412x823 DPR1.75'},source,trace:summarizeTrace(raw),invalidation_event_count:invalidations.length,forced_read_contexts:reads.map(e=>({read:e,prior_invalidations:invalidations.filter(x=>x.pid===e.pid&&x.tid===e.tid&&x.ts<=e.ts&&x.ts>=e.ts-500000).slice(-100)}))};
+ assert.equal(source.substitutions,1);assert.equal(source.errors.length,0);report.status='INVALIDATION_DIAGNOSTICS_ONLY_NOT_RELEASE';
+ }finally{await close(b);}
+}
 function emit(){
   fs.mkdirSync('results',{recursive:true});fs.writeFileSync('results/report.json',JSON.stringify(report,null,2));
   const encoded=Buffer.from(JSON.stringify(report)).toString('base64');for(let i=0;i<encoded.length;i+=8000)console.log('EK_REPORT_PART:'+Math.floor(i/8000)+':'+encoded.slice(i,i+8000));console.log('EK_REPORT_END');
@@ -123,7 +136,9 @@ function emit(){
 try{
   for(const k of Object.keys(expected))assert.equal(hash(sources[k]),expected[k]);
   if(!await calibrate()){report.status='BLOCKED_ENVIRONMENT';report.reason='Five actual benchmark samples failed predefined stability limits';}
-  else if(process.env.LAB_MODE==='traces'){
+  else if(process.env.LAB_MODE==='invalidations'){
+    await diagnoseInvalidations();
+  }else if(process.env.LAB_MODE==='traces'){
     report.mode='trace_diagnostics';await run('mobile',1,'baseline');await run('mobile',2,'baseline');report.status='TRACE_DIAGNOSTICS_ONLY_NOT_RELEASE';
   }else if(process.env.LAB_MODE==='diagnostic'){
     report.mode='diagnostic';await run('mobile',1,'baseline');await run('mobile',1,'candidate');report.status='DIAGNOSTIC_ONLY_NOT_RELEASE';

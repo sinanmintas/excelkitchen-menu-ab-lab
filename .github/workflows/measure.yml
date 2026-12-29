@@ -11,6 +11,7 @@ on:
           - full
           - diagnostic
           - traces
+          - invalidations
       experiment:
         description: Verified browser-only candidate to measure
         required: true
