@@ -1,5 +1,9 @@
 # Excel Kitchen public menu A/B lab
 
+## Current follow-up: rail read/write batching
+
+The manual `experiment=rail` input tests a separate, bounded change in the already public app bundle. The rejected menu candidate is NOT combined with it. Only homepage card-rail geometry reads are coalesced and completed before control writes. Existing imports, header, analytics, consent, banner, wave and snow code are preserved. The app response must match its original production SHA before browser-only substitution. EN/AR arrow/keyboard/range controls are checked before measurements. The same predeclared release gates remain in force. `mode=traces` collects two diagnostic baseline traces and never qualifies a release; full rail runs also retain Chrome trace summaries for the first mobile pair. Nested observed trace durations are not treated as summed simulated TBT.
+
 This repository contains only a read-only browser test harness and two versions of the already publicly served storefront menu JavaScript. It contains no Laravel/PHP application source, production access credentials, customer records or private business data.
 
 The baseline source was read from `https://excelkitchen.com/js/storefront-mobile-menu.js?v=20261116`. The candidate guards the redundant initialization close of an already hidden drawer; real open/close handlers are unchanged.

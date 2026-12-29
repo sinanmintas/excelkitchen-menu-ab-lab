@@ -11,6 +11,14 @@ on:
           - full
           - diagnostic
           - traces
+      experiment:
+        description: Verified browser-only candidate to measure
+        required: true
+        default: menu
+        type: choice
+        options:
+          - menu
+          - rail
 permissions:
   contents: read
 concurrency:
@@ -35,4 +43,5 @@ jobs:
         env:
           CHROME_PATH: C:\Program Files\Google\Chrome\Application\chrome.exe
           LAB_MODE: ${{ inputs.mode }}
+          LAB_EXPERIMENT: ${{ inputs.experiment }}
         run: npm run measure

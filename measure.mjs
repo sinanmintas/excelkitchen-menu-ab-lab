@@ -10,11 +10,13 @@ import {stability,decide} from './gate.mjs';
 import {installSdkCounter} from './tracking.mjs';
 import {summarizeTrace} from './trace-summary.mjs';
 
-const origin='https://excelkitchen.com',target=origin+'/js/storefront-mobile-menu.js?v=20261116';
-const expected={baseline:'a9b6fbaeffb5816658b1ac30f1cc338f0ce75e2463b15bd5e1506f4ab899d595',candidate:'7862460ac8a8320f933e8e67295a45380c368c6668fed14239e92c2f4b2b80cd'};
-const sources=Object.fromEntries(Object.keys(expected).map(k=>[k,fs.readFileSync(k+'.js')]));
+const experiment=process.env.LAB_EXPERIMENT||'menu';assert.ok(['menu','rail'].includes(experiment));
+const origin='https://excelkitchen.com',target=origin+(experiment==='rail'?'/build/assets/app-BCnfThmR.js':'/js/storefront-mobile-menu.js?v=20261116');
+const expected=experiment==='rail'?{baseline:'52925f7b6db2862aa4d0a5cfa184642623c1b74600b46271aae5ea6c17e93428',candidate:'f05845062702af609a9195d6acde31f1cdbb0f3410be37c40fe9942a46dc9d20'}:{baseline:'a9b6fbaeffb5816658b1ac30f1cc338f0ce75e2463b15bd5e1506f4ab899d595',candidate:'7862460ac8a8320f933e8e67295a45380c368c6668fed14239e92c2f4b2b80cd'};
+const sources=Object.fromEntries(Object.keys(expected).map(k=>[k,fs.readFileSync((experiment==='rail'?'rail-':'')+k+'.js')]));
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 const report={status:'STARTING',production_deployment:false,source_hashes:expected,calibration:[],regressions:[],runs:[],invalid_attempts:[],machine:{platform:os.platform(),arch:os.arch(),cpus:os.cpus().length,cpu_model:os.cpus()[0].model,total_memory_mb:Math.round(os.totalmem()/1048576)},policy:{minimum_pairs_per_device:5,benchmark_cv_max:0.10,benchmark_max_min_ratio:1.25,paired_benchmark_ratio_max:1.20,median_lcp_and_tbt_must_not_increase:true,pair_lcp_max_increase:0.05,cls_median_delta_max:0.005,cls_absolute_max:0.1,tbt_improvement_all_5_pairs:true,tbt_median_reduction_min:0.05,tbt_absolute_reduction_min_ms:10,no_production_forms_or_writes:true,max_unscored_transport_retry_per_run:1,no_security_or_scored_metric_retry:true}};
+report.experiment=experiment;
 let active;
 const cpu=()=>os.cpus().reduce((a,c)=>({idle:a.idle+c.times.idle,total:a.total+Object.values(c.times).reduce((s,v)=>s+v,0)}),{idle:0,total:0});
 const machineLoad=(a,z)=>({cpu_percent:100*(1-(z.idle-a.idle)/(z.total-a.total)),free_memory_mb:Math.round(os.freemem()/1048576),loadavg:os.loadavg()});
@@ -60,7 +62,20 @@ async function functional(device,lang,variant,reducedMotion=false){
     await p.waitForFunction(()=>{const s=window.__ekLabSdkScripts?.();return s?.gtm===1&&s.gtag===1},{timeout:20000}).catch(async e=>{report.blocking_diagnostic={device,lang,variant,source:s,sdkResponses,failedGets,errors,page:await p.evaluate(()=>({url:location.href,title:document.title,ready:document.readyState,alpine:!!window.Alpine,analytics:!!window.DestpekaAnalytics,transport:window.DestpekaAnalyticsConfig?.transport,consent:window.DestpekaAnalyticsConfig?.consent,gtmScripts:[...document.scripts].filter(s=>s.src.includes('googletagmanager.com')).map(s=>s.src),banner:!!document.querySelector('#ek-rational-newyear'),menuBound:document.querySelector('[data-storefront-mobile-menu-open]')?.dataset.mobileMenuBound}))};throw e;});
     const before=await p.evaluate(()=>{const d=document.querySelector('[data-storefront-mobile-menu-drawer]'),b=document.querySelector('#ek-rational-newyear'),w=getComputedStyle(b.querySelector('.ek-rny-santa-hand'));return {writes:window.__initialMenuWrites,closed:d.hidden&&getComputedStyle(d).display==='none',expanded:document.querySelector('[data-storefront-mobile-menu-open]').getAttribute('aria-expanded'),banner_height:b.getBoundingClientRect().height,wave:w.animationName,wave_duration:w.animationDuration,overflow:document.documentElement.scrollWidth>innerWidth,...window.__ekLabSdkScripts()}});
     before.reduced_motion=await p.evaluate(()=>matchMedia('(prefers-reduced-motion: reduce)').matches);report.functional_snapshot={device,lang,variant,...before};assert.equal(before.reduced_motion,reducedMotion);
-    assert.equal(before.closed,true);assert.equal(before.expanded,'false');assert.equal(before.overflow,false);assert.equal(before.wave,reducedMotion?'none':'ek-rny-hand-wave');assert.equal(before.banner_height,device==='mobile'?104:102);assert.equal(before.writes,variant==='candidate'?0:9);
+    assert.equal(before.closed,true);assert.equal(before.expanded,'false');assert.equal(before.overflow,false);assert.equal(before.wave,reducedMotion?'none':'ek-rny-hand-wave');assert.equal(before.banner_height,device==='mobile'?104:102);assert.equal(before.writes,experiment==='menu'&&variant==='candidate'?0:9);
+    if(experiment==='rail'){
+      await p.waitForFunction(()=>[...document.querySelectorAll('[data-bakery-rail]')].every(t=>{const c=t.nextElementSibling;return !c?.matches('[data-bakery-rail-controls]')||c.hidden||c.dataset.overflow!==undefined}));
+      const rails=await p.evaluate(()=>[...document.querySelectorAll('[data-bakery-rail]')].map(t=>{const c=t.nextElementSibling,r=c?.querySelector('[data-bakery-range]');return {count:t.children.length,overflow:t.scrollWidth>t.clientWidth+2,controlOverflow:c?.dataset.overflow,range:r?.textContent,tabIndex:t.tabIndex,width:t.clientWidth}}));
+      for(const r of rails){assert.ok(r.count>0);assert.equal(r.controlOverflow,String(r.overflow));assert.equal(r.tabIndex,r.overflow?0:-1);if(r.range)assert.match(r.range,new RegExp(' / '+r.count+'$'));}
+      assert.ok(rails.length>=3);before.rails=rails;
+      const first=await p.$('[data-bakery-rail][data-bakery-products]');assert.ok(first);await first.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+      const initial=await first.evaluate(el=>Math.abs(el.scrollLeft));
+      await first.evaluate(el=>el.nextElementSibling.querySelector('[data-bakery-rail-move="1"]').click());
+      await p.waitForFunction(()=>Math.abs(document.querySelector('[data-bakery-rail][data-bakery-products]').scrollLeft)>10,{timeout:10000});
+      await first.focus();await p.keyboard.press('Home');await p.waitForFunction(()=>Math.abs(document.querySelector('[data-bakery-rail][data-bakery-products]').scrollLeft)<3,{timeout:10000});
+      before.rail_arrow_keyboard='PASS';before.rail_initial_scroll=initial;
+      await p.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
+    }
     if(await p.$('[data-google-consent="denied"]'))await p.evaluate(()=>document.querySelector('[data-google-consent="denied"]')?.click());
     if(device==='mobile'){
       const open=async()=>{await p.click('[data-storefront-mobile-menu-open]');await p.waitForFunction(()=>document.querySelector('[data-storefront-mobile-menu-open]').getAttribute('aria-expanded')==='true');};
@@ -86,7 +101,7 @@ async function run(device,pair,variant,attempt=0){
     assert.equal(result.lhr.finalDisplayedUrl,origin+'/en');
     const state=await p.evaluate(()=>({bannerHeight:document.querySelector('#ek-rational-newyear')?.getBoundingClientRect().height,wave:document.querySelector('.ek-rny-santa-hand')&&getComputedStyle(document.querySelector('.ek-rny-santa-hand')).animationName,reduced_motion:matchMedia('(prefers-reduced-motion: reduce)').matches,...window.__ekLabSdkScripts(),overflow:document.documentElement.scrollWidth>innerWidth}));
     assert.equal(state.reduced_motion,false);assert.equal(state.wave,'ek-rny-hand-wave');assert.equal(state.gtm,1);assert.equal(state.gtag,1);assert.equal(state.overflow,false);assert.equal(errors.length,0);
-    if(process.env.LAB_MODE==='traces'){
+    if(process.env.LAB_MODE==='traces'||(experiment==='rail'&&device==='mobile'&&pair===1)){
       const keys=Object.keys(result.artifacts);const trace=result.artifacts.Trace??result.artifacts.traces?.defaultPass;
       assert.ok(trace,'Chrome trace missing: '+keys.join(','));
       (report.trace_diagnostics??=[]).push({device,pair,variant,trace:summarizeTrace(trace),audits:Object.fromEntries(Object.entries(audits).filter(([k])=>/mainthread-work|bootup|forced-reflow|lcp-breakdown|third-part|dom-size|render-block|network-dependency/.test(k))),timing:await p.evaluate(()=>({navigation:performance.getEntriesByType('navigation')[0]?.toJSON(),hero:[...document.images].filter(x=>x.closest('.atelier-photo-main')).map(x=>({src:x.currentSrc,width:x.naturalWidth})),resources:performance.getEntriesByType('resource').filter(x=>/googletagmanager|build\/assets|snow|rational|responsive\/home/.test(x.name)).map(x=>x.toJSON())}))});
