@@ -122,9 +122,11 @@ async function diagnoseInvalidations(){
  const response=await p.goto(origin+'/en',{waitUntil:'load',timeout:60000});assert.equal(response.status(),200);
  await p.waitForSelector('#ek-rational-newyear');await p.waitForFunction(()=>{const s=window.__ekLabSdkScripts();return s.gtm===1&&s.gtag===1},{timeout:20000});await new Promise(r=>setTimeout(r,1000));
  const raw=JSON.parse(Buffer.from(await p.tracing.stop()).toString()),events=raw.traceEvents;
- const reads=events.filter(e=>e.name==='UpdateLayoutTree'&&JSON.stringify(e.args).includes('app-BCnfThmR.js')).sort((a,b)=>(b.dur??0)-(a.dur??0)).slice(0,6);
+ const module=events.find(e=>e.name==='v8.evaluateModule'&&e.args?.data?.url?.endsWith('app-BCnfThmR.js'));
+ const reads=events.filter(e=>e.name==='UpdateLayoutTree'&&module&&e.pid===module.pid&&e.tid===module.tid&&e.ts>=module.ts&&e.ts<module.ts+module.dur).sort((a,b)=>(b.dur??0)-(a.dur??0)).slice(0,6);
  const invalidations=events.filter(e=>/InvalidationTracking|ScheduleStyleRecalculation|InvalidateLayout/.test(e.name));
- report.invalidation_diagnostic={settings:{cpu_rate:4,network:'unthrottled diagnostic, not Lighthouse A/B',viewport:'412x823 DPR1.75'},source,trace:summarizeTrace(raw),invalidation_event_count:invalidations.length,forced_read_contexts:reads.map(e=>({read:e,prior_invalidations:invalidations.filter(x=>x.pid===e.pid&&x.tid===e.tid&&x.ts<=e.ts&&x.ts>=e.ts-500000).slice(-100)}))};
+ const duringModule=invalidations.filter(e=>module&&e.pid===module.pid&&e.tid===module.tid&&e.ts>=module.ts&&e.ts<module.ts+module.dur);
+ report.invalidation_diagnostic={settings:{cpu_rate:4,network:'unthrottled diagnostic, not Lighthouse A/B',viewport:'412x823 DPR1.75'},source,trace:summarizeTrace(raw),invalidation_event_count:invalidations.length,module,module_invalidation_count:duringModule.length,module_invalidations:[...duringModule.slice(0,80),...duringModule.slice(-80)],app_stack_invalidations:invalidations.filter(e=>JSON.stringify(e.args).includes('app-BCnfThmR.js')).slice(0,160),forced_read_contexts:reads.map(e=>({read:e,prior_invalidations:invalidations.filter(x=>x.pid===e.pid&&x.tid===e.tid&&x.ts<=e.ts&&x.ts>=e.ts-500000).slice(-100)}))};
  assert.equal(source.substitutions,1);assert.equal(source.errors.length,0);report.status='INVALIDATION_DIAGNOSTICS_ONLY_NOT_RELEASE';
  }finally{await close(b);}
 }
