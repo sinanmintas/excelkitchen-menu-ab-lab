@@ -36,7 +36,7 @@ async function intercept(p,variant){
     assert.equal(hash(original),expected.baseline,'Production menu differs from verified baseline');
     const headers=(e.responseHeaders||[]).filter(h=>!['content-length','content-encoding','transfer-encoding','etag'].includes(h.name.toLowerCase()));
     state.substitutions++;await c.send('Fetch.fulfillRequest',{requestId:e.requestId,responseCode:200,responseHeaders:headers,body:sources[variant].toString('base64')});
-  }catch(err){state.errors.push(String(err.message));await c.send('Fetch.failRequest',{requestId:e.requestId,errorReason:'Failed'}).catch(()=>{});}});
+  }catch(err){state.errors.push({message:String(err.message),url:e.request.url,status:e.responseStatusCode??null,method:e.request.method});await c.send('Fetch.failRequest',{requestId:e.requestId,errorReason:'Failed'}).catch(()=>{});}});
   return state;
 }
 async function calibrate(){
@@ -77,6 +77,7 @@ async function run(device,pair,variant,attempt=0){
   const b=await launch();try{const p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'no-preference'}]);await p.goto('about:blank');
     const pre=await p.evaluate(pageFunctions.computeBenchmarkIndex),s=await intercept(p,variant),start=Date.now(),a=cpu();
     const result=await lighthouse(origin+'/en',{onlyCategories:['performance'],logLevel:'error',maxWaitForLoad:45000},device==='desktop'?desktopConfig:undefined,p);
+    report.run_snapshot={device,pair,variant,source:s,page_errors:errors,final_url:result?.lhr.finalDisplayedUrl,metrics:result?{lcp:result.lhr.audits['largest-contentful-paint']?.numericValue,tbt:result.lhr.audits['total-blocking-time']?.numericValue,cls:result.lhr.audits['cumulative-layout-shift']?.numericValue}:null};
     if(!result||result.lhr.runtimeError){const failure={device,pair,variant,attempt,error:result?.lhr.runtimeError??{message:'No Lighthouse result'},source:s,page_url:p.url(),scored:false};report.invalid_attempts.push(failure);console.log('UNSCORED_FAILURE',JSON.stringify(failure));const allowed=new Set(['net::ERR_CONNECTION_CLOSED','net::ERR_CONNECTION_RESET','net::ERR_HTTP2_PROTOCOL_ERROR','net::ERR_QUIC_PROTOCOL_ERROR','net::ERR_NETWORK_CHANGED','net::ERR_TIMED_OUT']);const retryable=s.document_failures.length>0&&s.document_failures.every(x=>allowed.has(x.error)&&!x.blockedReason)&&s.errors.length===0&&!s.document_responses.some(x=>x.status>=400);if(attempt===0&&retryable){await close(b);return run(device,pair,variant,1);}report.navigation_failure=failure;throw Error('Unscored navigation failure; no retry for unknown, security, HTTP-block or scored-metric outcomes');}assert.equal(s.substitutions,1,'Exact menu override not exercised once');assert.equal(s.errors.length,0);
     const audits=result.lhr.audits;
     assert.equal(result.lhr.finalDisplayedUrl,origin+'/en');
@@ -99,7 +100,9 @@ function emit(){
 try{
   for(const k of Object.keys(expected))assert.equal(hash(sources[k]),expected[k]);
   if(!await calibrate()){report.status='BLOCKED_ENVIRONMENT';report.reason='Five actual benchmark samples failed predefined stability limits';}
-  else{
+  else if(process.env.LAB_MODE==='diagnostic'){
+    report.mode='diagnostic';await run('mobile',1,'baseline');await run('mobile',1,'candidate');report.status='DIAGNOSTIC_ONLY_NOT_RELEASE';
+  }else{
     for(const device of ['mobile','desktop'])for(const lang of ['en','ar'])await functional(device,lang,'candidate');
     await functional('mobile','en','baseline');
     await functional('mobile','en','candidate',true);

@@ -1,6 +1,15 @@
 name: Isolated menu A-B
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Full controlled cycle or limited harness diagnostics
+        required: true
+        default: full
+        type: choice
+        options:
+          - full
+          - diagnostic
 permissions:
   contents: read
 concurrency:
@@ -24,4 +33,5 @@ jobs:
       - name: Run one controlled A-B cycle
         env:
           CHROME_PATH: C:\Program Files\Google\Chrome\Application\chrome.exe
+          LAB_MODE: ${{ inputs.mode }}
         run: npm run measure
