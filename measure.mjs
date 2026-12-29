@@ -46,16 +46,18 @@ async function calibrate(){
     return report.calibration_stability.pass;
   }finally{await close(b);}
 }
-async function functional(device,lang,variant){
+async function functional(device,lang,variant,reducedMotion=false){
   const b=await launch();try{const p=await b.newPage(),errors=[],sdkResponses=[],failedGets=[];p.on('pageerror',e=>errors.push(e.message));p.on('response',r=>{if(/googletagmanager\.com/.test(r.url()))sdkResponses.push({url:r.url(),status:r.status()})});p.on('requestfailed',r=>{if(r.method()==='GET'&&!/collect/.test(r.url()))failedGets.push({url:r.url(),error:r.failure()?.errorText})});
     await p.setViewport(device==='mobile'?{width:390,height:844,isMobile:true,hasTouch:true}:{width:1280,height:800});
+    await p.emulateMediaFeatures([{name:'prefers-reduced-motion',value:reducedMotion?'reduce':'no-preference'}]);
     const s=await intercept(p,variant);
     await p.evaluateOnNewDocument(()=>{window.__initialMenuWrites=0;const set=CSSStyleDeclaration.prototype.setProperty;CSSStyleDeclaration.prototype.setProperty=function(){if(Error().stack.includes('storefront-mobile-menu.js'))window.__initialMenuWrites++;return set.apply(this,arguments)}});
     const response=await p.goto(origin+'/'+lang,{waitUntil:'load',timeout:60000});assert.equal(response.status(),200,'Public page blocked/unavailable');
     await p.waitForSelector('#ek-rational-newyear',{timeout:20000});
     await p.waitForFunction(()=>[...document.scripts].filter(s=>s.src.includes('googletagmanager.com/gtm.js')).length===1&&[...document.scripts].filter(s=>s.src.includes('googletagmanager.com/gtag/js')).length===1,{timeout:20000}).catch(async e=>{report.blocking_diagnostic={device,lang,variant,source:s,sdkResponses,failedGets,errors,page:await p.evaluate(()=>({url:location.href,title:document.title,ready:document.readyState,alpine:!!window.Alpine,analytics:!!window.DestpekaAnalytics,transport:window.DestpekaAnalyticsConfig?.transport,consent:window.DestpekaAnalyticsConfig?.consent,gtmScripts:[...document.scripts].filter(s=>s.src.includes('googletagmanager.com')).map(s=>s.src),banner:!!document.querySelector('#ek-rational-newyear'),menuBound:document.querySelector('[data-storefront-mobile-menu-open]')?.dataset.mobileMenuBound}))};throw e;});
     const before=await p.evaluate(()=>{const d=document.querySelector('[data-storefront-mobile-menu-drawer]'),b=document.querySelector('#ek-rational-newyear'),w=getComputedStyle(b.querySelector('.ek-rny-santa-hand'));return {writes:window.__initialMenuWrites,closed:d.hidden&&getComputedStyle(d).display==='none',expanded:document.querySelector('[data-storefront-mobile-menu-open]').getAttribute('aria-expanded'),banner_height:b.getBoundingClientRect().height,wave:w.animationName,wave_duration:w.animationDuration,overflow:document.documentElement.scrollWidth>innerWidth,gtm:[...document.scripts].filter(s=>s.src.includes('googletagmanager.com/gtm.js')).length,gtag:[...document.scripts].filter(s=>s.src.includes('googletagmanager.com/gtag/js')).length}});
-    assert.equal(before.closed,true);assert.equal(before.expanded,'false');assert.equal(before.overflow,false);assert.equal(before.wave,'ek-rny-hand-wave');assert.equal(before.banner_height,device==='mobile'?104:102);assert.equal(before.writes,variant==='candidate'?0:9);
+    before.reduced_motion=await p.evaluate(()=>matchMedia('(prefers-reduced-motion: reduce)').matches);report.functional_snapshot={device,lang,variant,...before};assert.equal(before.reduced_motion,reducedMotion);
+    assert.equal(before.closed,true);assert.equal(before.expanded,'false');assert.equal(before.overflow,false);assert.equal(before.wave,reducedMotion?'none':'ek-rny-hand-wave');assert.equal(before.banner_height,device==='mobile'?104:102);assert.equal(before.writes,variant==='candidate'?0:9);
     if(await p.$('[data-google-consent="denied"]'))await p.evaluate(()=>document.querySelector('[data-google-consent="denied"]')?.click());
     if(device==='mobile'){
       const open=async()=>{await p.click('[data-storefront-mobile-menu-open]');await p.waitForFunction(()=>document.querySelector('[data-storefront-mobile-menu-open]').getAttribute('aria-expanded')==='true');};
@@ -72,14 +74,14 @@ async function functional(device,lang,variant){
   }finally{await close(b);}
 }
 async function run(device,pair,variant,attempt=0){
-  const b=await launch();try{const p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.goto('about:blank');
+  const b=await launch();try{const p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'no-preference'}]);await p.goto('about:blank');
     const pre=await p.evaluate(pageFunctions.computeBenchmarkIndex),s=await intercept(p,variant),start=Date.now(),a=cpu();
     const result=await lighthouse(origin+'/en',{onlyCategories:['performance'],logLevel:'error',maxWaitForLoad:45000},device==='desktop'?desktopConfig:undefined,p);
     if(!result||result.lhr.runtimeError){const failure={device,pair,variant,attempt,error:result?.lhr.runtimeError??{message:'No Lighthouse result'},source:s,page_url:p.url(),scored:false};report.invalid_attempts.push(failure);console.log('UNSCORED_FAILURE',JSON.stringify(failure));const allowed=new Set(['net::ERR_CONNECTION_CLOSED','net::ERR_CONNECTION_RESET','net::ERR_HTTP2_PROTOCOL_ERROR','net::ERR_QUIC_PROTOCOL_ERROR','net::ERR_NETWORK_CHANGED','net::ERR_TIMED_OUT']);const retryable=s.document_failures.length>0&&s.document_failures.every(x=>allowed.has(x.error)&&!x.blockedReason)&&s.errors.length===0&&!s.document_responses.some(x=>x.status>=400);if(attempt===0&&retryable){await close(b);return run(device,pair,variant,1);}report.navigation_failure=failure;throw Error('Unscored navigation failure; no retry for unknown, security, HTTP-block or scored-metric outcomes');}assert.equal(s.substitutions,1,'Exact menu override not exercised once');assert.equal(s.errors.length,0);
     const audits=result.lhr.audits;
     assert.equal(result.lhr.finalDisplayedUrl,origin+'/en');
-    const state=await p.evaluate(()=>({bannerHeight:document.querySelector('#ek-rational-newyear')?.getBoundingClientRect().height,wave:document.querySelector('.ek-rny-santa-hand')&&getComputedStyle(document.querySelector('.ek-rny-santa-hand')).animationName,gtm:[...document.scripts].filter(s=>s.src.includes('googletagmanager.com/gtm.js')).length,gtag:[...document.scripts].filter(s=>s.src.includes('googletagmanager.com/gtag/js')).length,overflow:document.documentElement.scrollWidth>innerWidth}));
-    assert.equal(state.wave,'ek-rny-hand-wave');assert.equal(state.gtm,1);assert.equal(state.gtag,1);assert.equal(state.overflow,false);assert.equal(errors.length,0);
+    const state=await p.evaluate(()=>({bannerHeight:document.querySelector('#ek-rational-newyear')?.getBoundingClientRect().height,wave:document.querySelector('.ek-rny-santa-hand')&&getComputedStyle(document.querySelector('.ek-rny-santa-hand')).animationName,reduced_motion:matchMedia('(prefers-reduced-motion: reduce)').matches,gtm:[...document.scripts].filter(s=>s.src.includes('googletagmanager.com/gtm.js')).length,gtag:[...document.scripts].filter(s=>s.src.includes('googletagmanager.com/gtag/js')).length,overflow:document.documentElement.scrollWidth>innerWidth}));
+    assert.equal(state.reduced_motion,false);assert.equal(state.wave,'ek-rny-hand-wave');assert.equal(state.gtm,1);assert.equal(state.gtag,1);assert.equal(state.overflow,false);assert.equal(errors.length,0);
     await p.goto('about:blank');const post=await p.evaluate(pageFunctions.computeBenchmarkIndex),z=cpu();
     const row={device,pair,variant,score:Math.round(result.lhr.categories.performance.score*100),lcp:audits['largest-contentful-paint'].numericValue,tbt:audits['total-blocking-time'].numericValue,cls:audits['cumulative-layout-shift'].numericValue,benchmark:result.lhr.environment.benchmarkIndex,pre_benchmark:pre,post_benchmark:post,source_verified:true,source_sha256:s.served_sha,errors,elapsed_ms:Date.now()-start,load:machineLoad(a,z),observed_ttfb:audits['server-response-time']?.numericValue??null,long_tasks:audits['long-tasks']?.details?.items??[],state,settings:{formFactor:result.lhr.configSettings.formFactor,throttling:result.lhr.configSettings.throttling,throttlingMethod:result.lhr.configSettings.throttlingMethod,screenEmulation:result.lhr.configSettings.screenEmulation},lighthouse_version:result.lhr.lighthouseVersion,run_warnings:result.lhr.runWarnings};
     report.runs.push(row);console.log('RUN',JSON.stringify({device,pair,variant,lcp:row.lcp,tbt:row.tbt,cls:row.cls,score:row.score,benchmark:row.benchmark,pre,post}));
@@ -100,6 +102,7 @@ try{
   else{
     for(const device of ['mobile','desktop'])for(const lang of ['en','ar'])await functional(device,lang,'candidate');
     await functional('mobile','en','baseline');
+    await functional('mobile','en','candidate',true);
     for(let pair=1;pair<=5;pair++)for(const device of ['mobile','desktop'])for(const variant of (pair%2?['baseline','candidate']:['candidate','baseline']))await run(device,pair,variant);
     report.decision=decide(report.runs);report.status=report.decision.eligible?'ELIGIBLE_FOR_SAFE_RELEASE':'HOLD_NO_REPEATABLE_BENEFIT';
   }
