@@ -12,15 +12,18 @@ const origin='https://excelkitchen.com',target=origin+'/js/storefront-mobile-men
 const expected={baseline:'a9b6fbaeffb5816658b1ac30f1cc338f0ce75e2463b15bd5e1506f4ab899d595',candidate:'7862460ac8a8320f933e8e67295a45380c368c6668fed14239e92c2f4b2b80cd'};
 const sources=Object.fromEntries(Object.keys(expected).map(k=>[k,fs.readFileSync(k+'.js')]));
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
-const report={status:'STARTING',production_deployment:false,source_hashes:expected,calibration:[],regressions:[],runs:[],machine:{platform:os.platform(),arch:os.arch(),cpus:os.cpus().length,cpu_model:os.cpus()[0].model,total_memory_mb:Math.round(os.totalmem()/1048576)},policy:{minimum_pairs_per_device:5,benchmark_cv_max:0.10,benchmark_max_min_ratio:1.25,paired_benchmark_ratio_max:1.20,median_lcp_and_tbt_must_not_increase:true,pair_lcp_max_increase:0.05,cls_median_delta_max:0.005,cls_absolute_max:0.1,tbt_improvement_all_5_pairs:true,tbt_median_reduction_min:0.05,tbt_absolute_reduction_min_ms:10,no_production_forms_or_writes:true}};
+const report={status:'STARTING',production_deployment:false,source_hashes:expected,calibration:[],regressions:[],runs:[],invalid_attempts:[],machine:{platform:os.platform(),arch:os.arch(),cpus:os.cpus().length,cpu_model:os.cpus()[0].model,total_memory_mb:Math.round(os.totalmem()/1048576)},policy:{minimum_pairs_per_device:5,benchmark_cv_max:0.10,benchmark_max_min_ratio:1.25,paired_benchmark_ratio_max:1.20,median_lcp_and_tbt_must_not_increase:true,pair_lcp_max_increase:0.05,cls_median_delta_max:0.005,cls_absolute_max:0.1,tbt_improvement_all_5_pairs:true,tbt_median_reduction_min:0.05,tbt_absolute_reduction_min_ms:10,no_production_forms_or_writes:true,max_unscored_transport_retry_per_run:1,no_security_or_scored_metric_retry:true}};
 let active;
 const cpu=()=>os.cpus().reduce((a,c)=>({idle:a.idle+c.times.idle,total:a.total+Object.values(c.times).reduce((s,v)=>s+v,0)}),{idle:0,total:0});
 const machineLoad=(a,z)=>({cpu_percent:100*(1-(z.idle-a.idle)/(z.total-a.total)),free_memory_mb:Math.round(os.freemem()/1048576),loadavg:os.loadavg()});
-async function launch(){const b=await puppeteer.launch({executablePath:process.env.CHROME_PATH||'/usr/bin/google-chrome',headless:true,args:['--no-first-run','--disable-dev-shm-usage']});active=b;const v=await b.version();if(report.chrome)assert.equal(v,report.chrome,'Chrome version changed within cycle');else report.chrome=v;return b;}
+async function launch(){const b=await puppeteer.launch({executablePath:process.env.CHROME_PATH||'/usr/bin/google-chrome',headless:true,protocolTimeout:45000,args:['--no-first-run','--disable-dev-shm-usage']});active=b;const v=await b.version();if(report.chrome)assert.equal(v,report.chrome,'Chrome version changed within cycle');else report.chrome=v;return b;}
 async function close(b){await b.close();if(active===b)active=null;}
 async function intercept(p,variant){
-  const c=await p.createCDPSession(),state={substitutions:0,blocked_writes:0,errors:[],served_sha:expected[variant]};
+  const c=await p.createCDPSession(),state={substitutions:0,blocked_writes:0,errors:[],served_sha:expected[variant],document_failures:[],document_responses:[]},requests=new Map();
   await c.send('Network.enable');await c.send('Network.setCacheDisabled',{cacheDisabled:true});
+  c.on('Network.requestWillBeSent',e=>requests.set(e.requestId,{url:e.request.url,type:e.type}));
+  c.on('Network.loadingFailed',e=>{const r=requests.get(e.requestId);if(r?.type==='Document'&&r.url===origin+'/en')state.document_failures.push({error:e.errorText,blockedReason:e.blockedReason??null})});
+  c.on('Network.responseReceived',e=>{if(e.type==='Document'&&e.response.url===origin+'/en')state.document_responses.push({status:e.response.status,protocol:e.response.protocol,fromDiskCache:e.response.fromDiskCache})});
   await c.send('Fetch.enable',{patterns:[{urlPattern:'*',requestStage:'Request'},{urlPattern:target,requestStage:'Response'}]});
   c.on('Fetch.requestPaused',async e=>{try{
     if(e.responseStatusCode===undefined){
@@ -68,11 +71,11 @@ async function functional(device,lang,variant){
     const result={device,lang,variant,...before,rfq_access:device==='mobile'?'PASS':'not_run',close_and_reload:'PASS',errors,source_verified:true};report.regressions.push(result);console.log('REGRESSION',JSON.stringify(result));
   }finally{await close(b);}
 }
-async function run(device,pair,variant){
+async function run(device,pair,variant,attempt=0){
   const b=await launch();try{const p=await b.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.goto('about:blank');
     const pre=await p.evaluate(pageFunctions.computeBenchmarkIndex),s=await intercept(p,variant),start=Date.now(),a=cpu();
     const result=await lighthouse(origin+'/en',{onlyCategories:['performance'],logLevel:'error',maxWaitForLoad:45000},device==='desktop'?desktopConfig:undefined,p);
-    assert.ok(result&&!result.lhr.runtimeError,JSON.stringify(result?.lhr.runtimeError));assert.equal(s.substitutions,1,'Exact menu override not exercised once');assert.equal(s.errors.length,0);
+    if(!result||result.lhr.runtimeError){const failure={device,pair,variant,attempt,error:result?.lhr.runtimeError??{message:'No Lighthouse result'},source:s,page_url:p.url(),scored:false};report.invalid_attempts.push(failure);console.log('UNSCORED_FAILURE',JSON.stringify(failure));const allowed=new Set(['net::ERR_CONNECTION_CLOSED','net::ERR_CONNECTION_RESET','net::ERR_HTTP2_PROTOCOL_ERROR','net::ERR_QUIC_PROTOCOL_ERROR','net::ERR_NETWORK_CHANGED','net::ERR_TIMED_OUT']);const retryable=s.document_failures.length>0&&s.document_failures.every(x=>allowed.has(x.error)&&!x.blockedReason)&&s.errors.length===0&&!s.document_responses.some(x=>x.status>=400);if(attempt===0&&retryable){await close(b);return run(device,pair,variant,1);}report.navigation_failure=failure;throw Error('Unscored navigation failure; no retry for unknown, security, HTTP-block or scored-metric outcomes');}assert.equal(s.substitutions,1,'Exact menu override not exercised once');assert.equal(s.errors.length,0);
     const audits=result.lhr.audits;
     assert.equal(result.lhr.finalDisplayedUrl,origin+'/en');
     const state=await p.evaluate(()=>({bannerHeight:document.querySelector('#ek-rational-newyear')?.getBoundingClientRect().height,wave:document.querySelector('.ek-rny-santa-hand')&&getComputedStyle(document.querySelector('.ek-rny-santa-hand')).animationName,gtm:[...document.scripts].filter(s=>s.src.includes('googletagmanager.com/gtm.js')).length,gtag:[...document.scripts].filter(s=>s.src.includes('googletagmanager.com/gtag/js')).length,overflow:document.documentElement.scrollWidth>innerWidth}));
@@ -84,7 +87,7 @@ async function run(device,pair,variant){
     assert.ok(stability(report.runs.map(r=>r.benchmark)).pass,'Actual Lighthouse benchmark changed across runs');
     const other=report.runs.find(r=>r.device===device&&r.pair===pair&&r.variant!==variant);
     if(other)assert.ok(Math.max(other.benchmark,row.benchmark)/Math.min(other.benchmark,row.benchmark)<=1.20,'Paired benchmark drift');
-  }finally{await close(b);}
+  }finally{if(active===b)await close(b);}
 }
 function emit(){
   fs.mkdirSync('results',{recursive:true});fs.writeFileSync('results/report.json',JSON.stringify(report,null,2));
